@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Door check-in</title>
+<style>
+/* Layout idea: a one-thumb tool for a busy doorway. Number pad first, big targets, state always visible. */
+:root{
+  color-scheme:light;
+  --bg:#f2f5f1; --card:#ffffff; --ink:#1d2b26; --muted:#5f6f69; --line:#d5ddd8;
+  --jade:#2f5d50; --jade-soft:#e3ece8; --ok:#1d7a4a; --ok-soft:#dff3e6; --warn:#8a5a00; --warn-soft:#fbf0d3; --bad:#b3352b; --bad-soft:#f8e7e4;
+  --body:system-ui,-apple-system,"Segoe UI","PingFang HK","Noto Sans TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.4 var(--body);-webkit-text-size-adjust:100%}
+.wrap{max-width:560px;margin:0 auto;padding:0 12px 80px}
+header{position:sticky;top:0;z-index:5;background:var(--jade);color:#fff;padding:10px 14px}
+header .in{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:12px}
+header b{font-size:22px;font-variant-numeric:tabular-nums}
+header .bar{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.25);overflow:hidden}
+header .bar i{display:block;height:100%;background:#fff;width:0}
+#sync{font-size:12.5px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.18);white-space:nowrap}
+#sync.off{background:#f6c343;color:#3a2a00;font-weight:700}
+h1{font-size:22px;margin:18px 0 6px} p{margin:0 0 10px} .muted{color:var(--muted)} .small{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+label.f{display:block;font-weight:600;margin:10px 0 4px}
+input{width:100%;font:inherit;color:var(--ink);background:#fff;border:2px solid #b9c5bf;border-radius:10px;padding:12px}
+input:focus{outline:none;border-color:var(--jade)}
+#no{font-size:34px;font-weight:700;text-align:center;letter-spacing:.04em;padding:10px}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:12px 14px;touch-action:manipulation}
+.pri{background:var(--jade);border-color:var(--jade);color:#fff;font-weight:700;width:100%;font-size:19px;padding:15px}
+.tabs{display:flex;gap:6px;margin:12px 0 0}
+.tabs button{flex:1;padding:10px 4px;font-weight:600;font-size:15px}
+.tabs button.on{background:var(--jade);border-color:var(--jade);color:#fff}
+.grp{font-weight:700;font-size:15px;color:var(--muted);margin:2px 0 8px;display:flex;justify-content:space-between}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .nm{flex:1;min-width:0}
+.row .nm b{display:block;font-size:18px;overflow-wrap:anywhere}
+.row .nm span{color:var(--muted);font-size:13.5px}
+.tb{flex:0 0 auto;min-width:52px;text-align:center;background:var(--jade-soft);color:var(--jade);border-radius:8px;padding:4px 6px;font-weight:700;line-height:1.1}
+.tb small{display:block;font-size:10.5px;font-weight:600;letter-spacing:.04em}
+.tog{flex:0 0 96px;font-weight:700;padding:11px 6px}
+.tog.in{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
+.flash{background:var(--ok);color:#fff;border-radius:12px;padding:14px;margin:12px 0;font-weight:600}
+.flash b{font-size:20px}
+.err{color:var(--bad);font-weight:600;min-height:1.3em;margin-top:8px}
+.th{position:sticky;top:50px;background:var(--bg);font-weight:700;padding:8px 2px 4px;margin-top:8px;border-bottom:2px solid var(--jade);display:flex;justify-content:space-between}
+.hide{display:none!important}
+.demo{background:#fff7d6;border-bottom:1px solid #e3cf7a;padding:6px 12px;font-size:13.5px;text-align:center}
+</style>
+</head>
+<body>
+<div id="demoBar" class="demo hide">Preview with made-up guests. PIN: 1234</div>
+<header class="hide" id="top"><div class="in"><b id="count">0 / 0</b><div class="bar"><i id="prog"></i></div><span id="sync">…</span></div></header>
+
+<div class="wrap" id="v-pin">
+  <h1>Door check-in</h1>
+  <p class="muted">For the welcome team only. Use mobile data, not hotel Wi-Fi.</p>
+  <form class="card" id="pinForm">
+    <label class="f" for="me">Your name</label><input type="text" id="me" autocomplete="off" maxlength="30">
+    <label class="f" for="pin">Team PIN</label><input type="text" id="pin" inputmode="numeric" autocomplete="off">
+    <div class="err" id="pinErr" role="alert"></div>
+    <button class="pri" id="pinBtn">Start</button>
+  </form>
+</div>
+
+<div class="wrap hide" id="v-app">
+  <div class="tabs" id="tabs"><button type="button" data-k="in" class="on">Check in</button><button type="button" data-k="wait" id="tabWait">Waiting</button><button type="button" data-k="done" id="tabDone">Arrived</button></div>
+
+  <div id="t-in">
+    <div id="flash"></div>
+    <div class="card">
+      <label class="f" for="no" style="margin-top:0">Guest number</label>
+      <input type="text" id="no" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="No.">
+      <label class="f" for="q">or search a name</label>
+      <input type="search" id="q" autocomplete="off" placeholder="Name, English or 中文">
+    </div>
+    <div id="result"></div>
+  </div>
+  <div id="t-wait" class="hide"></div>
+  <div id="t-done" class="hide"></div>
+  <p class="muted small" style="text-align:center;margin-top:26px"><span id="who"></span> · <button type="button" id="signout" style="padding:5px 10px;font-size:14px">Sign out</button></p>
+</div>
+
+<script>
+/* ============ SETTINGS: paste the same Apps Script web app URL as in index.html ============ */
+const API_URL = '';
+/* ========================================================================================== */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch(e){ return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }, del(k){ try { localStorage.removeItem(k); } catch(e){} } };
+const DEMO = !API_URL;
+let guests = ls.get('ci_guests', []), state = ls.get('ci_state', {}), pending = ls.get('ci_pending', []);
+let pin = ls.get('ci_pin', ''), me = ls.get('ci_me', ''), lastSync = 0, online = true, busy = false, tab = 'in', lastTouch = 0;
+
+async function api(body){
+  if (DEMO) return demoApi(body);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+  try { const r = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl.signal }); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+
+/* ---------- sync: send what is waiting, then take the shared state ---------- */
+async function sync(){
+  if (busy || !pin) return; busy = true;
+  const sending = pending.slice();
+  try {
+    const r = await api({ action: sending.length ? 'checkinSet' : 'checkinList', pin, ops: sending, full: !guests.length });
+    if (!r.ok) throw new Error(r.error || 'failed');
+    pending = pending.slice(sending.length); ls.set('ci_pending', pending);
+    if (r.guests) { guests = r.guests; ls.set('ci_guests', guests); }
+    const mine = new Set(pending.map(o => o.id));           // anything still waiting to send stays as this phone has it
+    const next = {}; for (const id in r.state) next[id] = r.state[id];
+    for (const id of mine) if (state[id]) next[id] = state[id];
+    state = next; ls.set('ci_state', state); lastSync = Date.now(); online = true;
+  } catch(e) { online = false; }
+  busy = false; draw();
+  if (pending.length && online) setTimeout(sync, 300);
+}
+setInterval(() => { if (pin && !document.hidden) sync(); }, 7000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pin) sync(); });
+
+const arrived = id => !!(state[id] && state[id][0]);
+function setArrived(ids, yes){
+  const at = Date.now();
+  ids.forEach(id => { state[id] = [yes ? 1 : 0, at, me]; pending.push({ id, arrived: yes, at, by: me }); });
+  ls.set('ci_state', state); ls.set('ci_pending', pending); draw(); sync();
+}
+
+/* ---------- drawing ---------- */
+const tnum = t => /^\d+$/.test(t) ? +t : 999;
+const tableBadge = g => `<div class="tb"><small>TABLE</small>${esc(g.table || '?')}</div>`;
+const personRow = (g, showNo) => `<div class="row"><div class="nm"><b>${esc(g.name)}</b><span>${showNo ? 'No. ' + g.no : ''}${g.alt ? (showNo ? ' · ' : '') + esc(g.alt) : ''}</span></div>${tableBadge(g)}<button type="button" class="tog ${arrived(g.id) ? 'in' : ''}" data-tog="${esc(g.id)}">${arrived(g.id) ? 'Arrived ✓' : 'Check in'}</button></div>`;
+function groupCard(no){
+  const m = guests.filter(g => g.no === no); if (!m.length) return '';
+  const left = m.filter(g => !arrived(g.id));
+  return `<div class="card"><div class="grp"><span>No. ${no}</span><span>${m.length - left.length} of ${m.length} arrived</span></div>${m.map(g => personRow(g, false)).join('')}
+    ${left.length > 1 ? `<button type="button" class="pri" style="margin-top:12px" data-all="${no}">Check in all ${left.length}</button>` : left.length === 1 && m.length === 1 ? `<button type="button" class="pri" style="margin-top:12px" data-all="${no}">Check in</button>` : ''}</div>`;
+}
+function draw(){
+  if (!pin) return;
+  const total = guests.length, n = guests.filter(g => arrived(g.id)).length;
+  $('count').textContent = n + ' / ' + total; $('prog').style.width = (total ? 100 * n / total : 0) + '%';
+  const s = $('sync'); s.classList.toggle('off', !online || pending.length > 0);
+  s.textContent = pending.length ? pending.length + ' waiting to send' : !online ? 'No signal' : lastSync ? 'Synced ' + new Date(lastSync).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' }) : 'Connecting…';
+  $('tabWait').textContent = 'Waiting ' + (total - n); $('tabDone').textContent = 'Arrived ' + n;
+  if (tab === 'in') drawResult();
+  if (tab === 'wait' || tab === 'done') {
+    const want = tab === 'done', list = guests.filter(g => arrived(g.id) === want), by = {};
+    list.forEach(g => (by[g.table] = by[g.table] || []).push(g));
+    $('t-' + tab).innerHTML = Object.keys(by).sort((a, b) => tnum(a) - tnum(b)).map(t => `<div class="th"><span>Table ${esc(t)}</span><span>${by[t].length}</span></div>` + by[t].map(g => personRow(g, true)).join('')).join('') || `<p class="muted" style="margin-top:20px;text-align:center">${want ? 'Nobody has arrived yet.' : 'Everyone is here.'}</p>`;
+  }
+}
+function drawResult(){
+  const no = parseInt($('no').value, 10), q = $('q').value.trim().toLowerCase();
+  let h = '';
+  if (no) h = groupCard(no) || `<p class="muted" style="text-align:center">No guest has number ${no}.</p>`;
+  else if (q.length >= 1) {
+    const hits = guests.filter(g => (g.name + ' ' + g.alt).toLowerCase().includes(q)), nos = [...new Set(hits.map(g => g.no))].slice(0, 8);
+    h = nos.map(groupCard).join('') || '<p class="muted" style="text-align:center">No guest matches that name.</p>';
+  }
+  $('result').innerHTML = h;
+}
+function flash(ids){
+  const gs = guests.filter(g => ids.includes(g.id)), tables = [...new Set(gs.map(g => g.table))];
+  $('flash').innerHTML = `<div class="flash">✓ ${esc(gs.map(g => g.name).join(', '))}<br><b>${tables.length === 1 ? 'Table ' + esc(tables[0]) : esc(gs.map(g => g.name.split(' ')[0] + ': Table ' + g.table).join(' · '))}</b></div>`;
+  const stamp = lastTouch = Date.now(); setTimeout(() => { if (lastTouch === stamp) $('flash').innerHTML = ''; }, 9000);
+}
+
+/* ---------- actions ---------- */
+document.addEventListener('click', e => {
+  const all = e.target.closest('[data-all]'), tog = e.target.closest('[data-tog]'), tb = e.target.closest('#tabs button');
+  if (all) { const ids = guests.filter(g => g.no === +all.dataset.all && !arrived(g.id)).map(g => g.id); setArrived(ids, true); flash(ids); $('no').value = ''; $('q').value = ''; draw(); $('no').focus(); }
+  else if (tog) { const id = tog.dataset.tog;
+    if (arrived(id)) { if (tog.dataset.sure) setArrived([id], false); else { tog.dataset.sure = '1'; tog.textContent = 'Undo?'; tog.classList.remove('in'); setTimeout(() => { if (tog.isConnected) draw(); }, 3000); } }
+    else { setArrived([id], true); if (tab === 'in') flash([id]); } }
+  else if (tb) { tab = tb.dataset.k; document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b === tb)); ['in','wait','done'].forEach(k => $('t-' + k).classList.toggle('hide', k !== tab)); draw(); window.scrollTo(0, 0); }
+});
+$('no').addEventListener('input', () => { $('no').value = $('no').value.replace(/\D/g, '').slice(0, 3); $('q').value = ''; drawResult(); });
+$('q').addEventListener('input', () => { $('no').value = ''; drawResult(); });
+$('pinForm').addEventListener('submit', async e => { e.preventDefault(); $('pinErr').textContent = '';
+  const name = $('me').value.trim(), p = $('pin').value.trim(); if (!name) return $('pinErr').textContent = 'Enter your name first.';
+  $('pinBtn').disabled = true;
+  try { const r = await api({ action:'checkinList', pin: p, full: true });
+    if (!r.ok) $('pinErr').textContent = r.error || 'Could not sign in.';
+    else { pin = p; me = name; ls.set('ci_pin', pin); ls.set('ci_me', me); guests = r.guests; state = r.state; ls.set('ci_guests', guests); ls.set('ci_state', state); lastSync = Date.now(); open(); }
+  } catch(err) { $('pinErr').textContent = 'No connection. Switch off Wi-Fi, use mobile data, and try again.'; }
+  $('pinBtn').disabled = false; });
+$('signout').addEventListener('click', () => { if (pending.length) { $('who').textContent = 'Wait: ' + pending.length + ' check-ins are still sending.'; return; } ['ci_pin','ci_me','ci_guests','ci_state'].forEach(ls.del); location.reload(); });
+function open(){ $('v-pin').classList.add('hide'); $('v-app').classList.remove('hide'); $('top').classList.remove('hide'); $('who').textContent = 'Signed in as ' + me; draw(); sync(); }
+
+/* ---------- preview data (only while API_URL is empty) ---------- */
+const demoDB = { guests: [['P1',1,'Aaron Sample','',12],['P2',2,'Bella Vale','',7],['P3',2,'Carl Vale','',7],['P4',3,'陳大文','Tai Man Chan',16],['P5',3,'陳小明','',16],['P6',3,'陳美玲','',16],['P7',4,'Dana Okafor','',5]].map(a => ({ id:a[0], no:a[1], name:a[2], alt:a[3], table:String(a[4]) })), state: {} };
+function demoApi(b){ if (String(b.pin) !== '1234') return { ok:false, error:'Wrong PIN.' }; (b.ops || []).forEach(o => { demoDB.state[o.id] = [o.arrived ? 1 : 0, o.at, o.by]; }); const out = { ok:true, state: JSON.parse(JSON.stringify(demoDB.state)) }; if (b.full) out.guests = demoDB.guests; return out; }
+
+if (DEMO) $('demoBar').classList.remove('hide');
+if (pin && me && guests.length && !DEMO) open(); else { $('me').value = me; }
+</script>
+</body>
+</html>
